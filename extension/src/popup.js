@@ -7,6 +7,26 @@ let currentItems = [];
 
 function setStatus(text) { $('#status').textContent = text; }
 
+async function refreshQuota() {
+  try {
+    const q = await send({ kind: 'quota-status' });
+    $('#quota').textContent = q.premium
+      ? `会员不限次数（到期 ${new Date(q.premiumUntil).toLocaleDateString()}）`
+      : `今日免费剩余 ${q.left}/${q.limit} 次`;
+    if (!q.premium && q.left <= 0) $('#pay').hidden = false;
+  } catch {}
+}
+
+function handleSaveError(e) {
+  if (e.code === 'QUOTA_EXCEEDED') {
+    $('#pay').hidden = false;
+    setStatus(e.message + '，扫码开通或明天再来。');
+  } else {
+    setStatus(`保存失败：${e.message}`);
+  }
+  refreshQuota();
+}
+
 async function send(msg) {
   const res = await chrome.runtime.sendMessage(msg);
   if (!res?.ok) {
@@ -36,7 +56,7 @@ async function saveHls(item, variantUrl, broad = false) {
   setStatus('正在本地合并 HLS 分片，请稍候…');
   try {
     await send({ kind: 'save-hls', url: variantUrl || item.url, title: pageTitle });
-    setStatus('合并完成，已开始保存，请在浏览器下载列表查看。');
+    setStatus('合并完成，已开始保存，请在浏览器下载列表查看。'); refreshQuota();
   } catch (e) {
     if (e.code === 'FETCH_FAILED' && !broad) {
       setStatus('分片可能在其他 CDN 域名。点「保存」重试时将申请全部站点权限（仅用于拉取你选择保存的流）。');
@@ -92,7 +112,7 @@ function render(items) {
             confirm.onclick = async () => {
               confirm.disabled = true;
               try { await saveHls(item, select.value, Boolean(item._needBroad)); }
-              catch (e) { setStatus(`保存失败：${e.message}`); }
+              catch (e) { handleSaveError(e); }
               finally { confirm.disabled = false; }
             };
             qualityBox.append(select, confirm);
@@ -102,10 +122,10 @@ function render(items) {
           }
         } else {
           await send({ kind: 'save-direct', item, title: pageTitle, index });
-          setStatus('已开始保存，请在浏览器下载列表查看。');
+          setStatus('已开始保存，请在浏览器下载列表查看。'); refreshQuota();
         }
       } catch (e) {
-        setStatus(`保存失败：${e.message}`);
+        handleSaveError(e);
       } finally {
         save.disabled = false;
       }
@@ -154,3 +174,48 @@ $('#detect').onclick = async () => {
     btn.disabled = false;
   }
 };
+
+let recording = false;
+let recordTitle = '录播';
+async function refreshRecord() {
+  try {
+    const { recording: r } = await send({ kind: 'record-status' });
+    recording = r;
+    const btn = $('#record');
+    btn.textContent = r ? '停止录播并保存' : '录播当前标签页';
+    btn.classList.toggle('recording', r);
+  } catch {}
+}
+$('#record').onclick = async () => {
+  const btn = $('#record');
+  btn.disabled = true;
+  try {
+    if (!recording) {
+      const res = await send({ kind: 'record-start' });
+      recordTitle = res.title || pageTitle;
+      setStatus('录播中…保持标签页打开，点「停止录播并保存」结束。');
+    } else {
+      setStatus('正在生成录播文件…');
+      await send({ kind: 'record-stop', title: recordTitle });
+      setStatus('录播已保存，请在浏览器下载列表查看。');
+      refreshQuota();
+    }
+  } catch (e) {
+    handleSaveError(e);
+  } finally {
+    btn.disabled = false;
+    refreshRecord();
+  }
+};
+$('#activate').onclick = async () => {
+  try {
+    const { premiumUntil } = await send({ kind: 'activate', code: $('#code').value });
+    $('#pay').hidden = true;
+    setStatus(`激活成功，会员到期 ${new Date(premiumUntil).toLocaleDateString()}，不限次数。`);
+    refreshQuota();
+  } catch (e) {
+    setStatus(`激活失败：${e.message}`);
+  }
+};
+refreshQuota();
+refreshRecord();

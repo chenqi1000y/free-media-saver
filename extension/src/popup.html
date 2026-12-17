@@ -3,18 +3,29 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="popup.css">
-<title>免费媒体保存助手</title>
+<title>媒体保存助手</title>
 </head>
 <body>
 <header>
-  <h1>免费媒体保存助手</h1>
-  <p class="sub">免费 · 不限次数 · 无账号 · 无追踪</p>
+  <h1>媒体保存助手</h1>
+  <p class="sub">每天免费 10 次 · 无账号 · 无追踪</p>
+  <p id="quota" class="quota"></p>
 </header>
 <button id="detect">检测当前页媒体</button>
+<button id="record">录播当前标签页</button>
 <p id="status" class="status">打开带视频/图片的页面后点检测。只保存你有权保存的内容。</p>
 <div id="batch" hidden><button id="save-images">批量保存全部图片</button></div>
 <ul id="list"></ul>
-<footer>不支持 YouTube、DRM/加密流与付费内容；检测不到时先播放视频再重试。</footer>
+<section id="pay" hidden>
+  <h2>今日免费次数已用完</h2>
+  <p>开通会员 <b>¥29.9/月</b>，不限次数。支付宝扫码付款后，输入客服发放的激活码：</p>
+  <img id="pay-qr" src="assets/pay-qr.png" alt="支付宝收款二维码" width="180" height="180">
+  <div class="quality">
+    <input id="code" placeholder="激活码 FMS-XXXX-XXXX-XXXX">
+    <button id="activate">激活</button>
+  </div>
+</section>
+<footer>录播为录制当前标签页画面与声音，适用于任意网页；不支持 YouTube 下载、DRM/加密流与付费内容绕过。只保存/录制你有权处理的内容。</footer>
 <script type="module" src="popup.js"></script>
 </body>
 </html>

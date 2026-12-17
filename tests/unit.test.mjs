@@ -70,3 +70,34 @@ test('parseMediaPlaylist 识别直播流', () => {
   const r = parseMediaPlaylist('#EXTM3U\n#EXTINF:4,\nseg.ts', 'https://a.com/live.m3u8');
   assert.equal(r.isLive, true);
 });
+
+import {
+  FREE_DAILY_LIMIT, normalizeState, remaining, canUse, recordUse,
+  checkActivationCode, makeActivationCode, isPremium,
+} from '../extension/src/lib/quota.js';
+
+test('每日免费额度 10 次，跨天清零', () => {
+  const day1 = new Date('2026-12-17T10:00:00');
+  let s = normalizeState(null, day1);
+  assert.equal(remaining(s, null, day1), FREE_DAILY_LIMIT);
+  for (let i = 0; i < 10; i++) s = recordUse(s, 1, day1);
+  assert.equal(canUse(s, null, 1, day1), false);
+  const day2 = new Date('2026-12-18T09:00:00');
+  assert.equal(remaining(s, null, day2), FREE_DAILY_LIMIT);
+});
+
+test('会员不限次数，过期恢复限额', () => {
+  const now = new Date('2026-12-17T10:00:00');
+  const s = { date: '2026-12-17', count: 99 };
+  const vip = { premiumUntil: now.getTime() + 86400000 };
+  assert.equal(isPremium(vip, now.getTime()), true);
+  assert.equal(canUse(s, vip, 5, now), true);
+  assert.equal(canUse(s, { premiumUntil: now.getTime() - 1 }, 1, now), false);
+});
+
+test('激活码占位校验', () => {
+  const code = makeActivationCode('ORDER20261217');
+  assert.equal(checkActivationCode(code), true);
+  assert.equal(checkActivationCode('FMS-AAAA-BBBB-CCCC'), false);
+  assert.equal(checkActivationCode('乱填'), false);
+});

@@ -1,9 +1,9 @@
 {
   "name": "free-media-saver",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "免费媒体保存助手：免费、开源、无账号、无追踪的 Chrome 扩展",
+  "description": "媒体保存助手：每天免费10次、开源、无账号、无追踪的 Chrome 扩展",
   "scripts": {
     "test": "node --test tests/unit.test.mjs && node tests/e2e-node.mjs",
     "serve": "node tests/serve.mjs",
