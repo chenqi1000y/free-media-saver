@@ -1,0 +1,14 @@
+body{font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;width:360px;margin:0;padding:14px;color:#1c2430;background:#fff}
+h1{font-size:17px;margin:0}
+.sub{margin:4px 0 12px;color:#667085;font-size:12px}
+#detect{width:100%;padding:10px;border:0;border-radius:10px;background:#1463d8;color:#fff;font-size:15px;cursor:pointer}
+#detect:disabled{opacity:.55;cursor:wait}
+.status{font-size:13px;color:#475467;min-height:18px}
+#list{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:380px;overflow:auto}
+.item{border:1px solid #e4e7ec;border-radius:10px;padding:9px 10px}
+.badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:#eef4ff;color:#1463d8;margin-right:6px}
+.url{font-size:11px;color:#667085;word-break:break-all;margin:5px 0}
+.actions{display:flex;gap:8px}
+.actions button{flex:1;padding:7px;border-radius:8px;border:1px solid #d0d5dd;background:#fff;cursor:pointer}
+.actions button.primary{background:#1463d8;color:#fff;border-color:#1463d8}
+footer{margin-top:12px;font-size:11px;color:#98a2b3;line-height:1.5}
