@@ -1,6 +1,6 @@
 {
   "name": "free-media-saver",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "媒体保存助手：每天免费10次、开源、无账号、无追踪的 Chrome 扩展",
