@@ -20,6 +20,7 @@ def gradient(w, h, top, bottom):
     return img
 
 def draw_icon(size=1024):
+    """C 版定版（2026-12-17 用户选定）：大播放圆 + 录播红点 + 下载箭头 + 托盘。"""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     bg = gradient(size, size, (30, 120, 235), DARK).convert("RGBA")
     mask = Image.new("L", (size, size), 0)
@@ -27,13 +28,13 @@ def draw_icon(size=1024):
     img.paste(bg, (0, 0), mask)
     d = ImageDraw.Draw(img)
     s = size / 1024
-    # 播放三角
-    d.polygon([(330*s, 270*s), (330*s, 610*s), (620*s, 440*s)], fill=(255, 255, 255, 255))
-    # 下载箭头
-    d.rounded_rectangle([665*s, 520*s, 745*s, 730*s], radius=28*s, fill=(255, 209, 102, 255))
-    d.polygon([(600*s, 700*s), (810*s, 700*s), (705*s, 825*s)], fill=(255, 209, 102, 255))
-    # 托盘
-    d.rounded_rectangle([250*s, 800*s, 790*s, 865*s], radius=32*s, fill=(255, 255, 255, 255))
+    d.ellipse([212*s, 172*s, 812*s, 772*s], fill=(255, 255, 255, 255))
+    d.polygon([(440*s, 340*s), (440*s, 600*s), (670*s, 470*s)], fill=(20, 99, 216, 255))
+    d.ellipse([700*s, 190*s, 820*s, 310*s], fill=(255, 59, 48, 255))
+    d.ellipse([700*s, 190*s, 820*s, 310*s], outline=(255, 255, 255, 255), width=max(1, int(14*s)))
+    d.rounded_rectangle([478*s, 672*s, 546*s, 784*s], radius=20*s, fill=(255, 209, 102, 255))
+    d.polygon([(436*s, 764*s), (588*s, 764*s), (512*s, 860*s)], fill=(255, 209, 102, 255))
+    d.rounded_rectangle([250*s, 880*s, 774*s, 940*s], radius=30*s, fill=(255, 255, 255, 255))
     return img
 
 def popup_card(items, status, quality=False, progress=None, progress_text=None):
@@ -113,15 +114,7 @@ def main():
         "录播中…保持标签页打开，停止后自动保存。", progress=0.45, progress_text="录制中，停止后保存为 WebM 文件。")
     screenshot("任意网页标签页录播", "直播、课程、会议回放都能录\n用户主动开始，本地保存", card4,
                ROOT / "store-assets/screenshot-4-record.png")
-    # 支付宝二维码占位图（正式收款前替换为真实二维码，勿直接收款）
-    qr = Image.new("RGB", (360, 360), (255, 255, 255))
-    qd = ImageDraw.Draw(qr)
-    qd.rounded_rectangle([6, 6, 353, 353], radius=24, outline=(20, 99, 216), width=6)
-    qd.text((180, 140), "支付宝收款码", font=font(40), fill=INK, anchor="mm")
-    qd.text((180, 200), "待放入", font=font(34), fill=(217, 45, 32), anchor="mm")
-    qd.text((180, 258), "¥29.9 / 月 · 不限次数", font=font(26, False), fill=GRAY, anchor="mm")
-    (ROOT / "extension/src/assets").mkdir(parents=True, exist_ok=True)
-    qr.save(ROOT / "extension/src/assets/pay-qr.png")
+    # 注意：extension/src/assets/pay-qr.png 是用户真实收款码，本脚本不再生成/覆盖。
     # 小型宣传图 440x280 / 大型宣传图 1400x560
     for (w, h, name, title_size) in [(440, 280, "promo-small-440x280.png", 40),
                                      (1400, 560, "promo-marquee-1400x560.png", 84)]:
