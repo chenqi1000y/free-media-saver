@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.zip
 .DS_Store
+tests/fixtures/
+extension/src/selftest.html
+extension/src/selftest.js

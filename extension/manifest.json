@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "免费媒体保存助手",
-  "version": "0.1.0",
-  "description": "一键保存当前页你有权保存的视频、音频、图片与未加密 HLS 流。免费、不限次数、无账号、无追踪。",
+  "name": "__MSG_appName__",
+  "version": "0.2.0",
+  "description": "__MSG_appDesc__",
   "default_locale": "zh_CN",
+  "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
     "scripting",
@@ -21,7 +22,6 @@
   },
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "免费媒体保存助手"
-  },
-  "icons": {}
+    "default_title": "__MSG_appName__"
+  }
 }

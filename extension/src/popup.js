@@ -1,23 +1,66 @@
+import { variantLabel } from './lib/media.js';
+
 const $ = (s) => document.querySelector(s);
 const TYPE_LABEL = { video: '视频', audio: '音频', image: '图片', hls: 'HLS 流', dash: 'DASH 流', subtitle: '字幕' };
 let pageTitle = 'media';
+let currentItems = [];
 
 function setStatus(text) { $('#status').textContent = text; }
 
 async function send(msg) {
   const res = await chrome.runtime.sendMessage(msg);
-  if (!res?.ok) throw new Error(res?.error || '操作失败');
+  if (!res?.ok) {
+    const err = new Error(res?.error || '操作失败');
+    err.code = res?.code;
+    throw err;
+  }
   return res;
 }
 
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg.kind === 'hls-progress') {
+    setStatus(`正在本地合并 HLS 分片：${msg.done}/${msg.total}（${Math.round((msg.done / msg.total) * 100)}%），关掉弹窗也不中断。`);
+  }
+});
+
+// 保存 HLS 前按需申请主机权限：先只申请播放列表所在站点，
+// 分片在其他 CDN 且失败时，再由用户确认申请全部站点。
+async function ensureHostPermission(url, broad = false) {
+  const origins = broad ? ['https://*/*', 'http://*/*'] : [new URL(url).origin + '/*'];
+  const granted = await chrome.permissions.request({ origins });
+  if (!granted) throw new Error('未授予站点访问权限，无法拉取流分片');
+}
+
+async function saveHls(item, variantUrl, broad = false) {
+  await ensureHostPermission(item.url, broad);
+  setStatus('正在本地合并 HLS 分片，请稍候…');
+  try {
+    await send({ kind: 'save-hls', url: variantUrl || item.url, title: pageTitle });
+    setStatus('合并完成，已开始保存，请在浏览器下载列表查看。');
+  } catch (e) {
+    if (e.code === 'FETCH_FAILED' && !broad) {
+      setStatus('分片可能在其他 CDN 域名。点「保存」重试时将申请全部站点权限（仅用于拉取你选择保存的流）。');
+      item._needBroad = true;
+      return;
+    }
+    throw e;
+  }
+}
+
 function render(items) {
+  currentItems = items;
   const list = $('#list');
   list.innerHTML = '';
-  for (const item of items) {
+  const images = items.filter((i) => i.type === 'image');
+  $('#batch').hidden = images.length < 2;
+  items.forEach((item, index) => {
     const li = document.createElement('li');
     li.className = 'item';
     const head = document.createElement('div');
-    head.innerHTML = `<span class="badge">${TYPE_LABEL[item.type] || item.type}</span>${item.label || ''}`;
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = TYPE_LABEL[item.type] || item.type;
+    head.append(badge, document.createTextNode(item.label || ''));
     const url = document.createElement('div');
     url.className = 'url';
     url.textContent = item.url;
@@ -25,22 +68,42 @@ function render(items) {
     actions.className = 'actions';
     const save = document.createElement('button');
     save.className = 'primary';
-    save.textContent = item.type === 'dash' ? '暂不支持合并' : '保存';
+    save.textContent = item.type === 'dash' ? 'DASH 合并待 v0.2' : '保存';
     save.disabled = item.type === 'dash';
+    const qualityBox = document.createElement('div');
     save.onclick = async () => {
       save.disabled = true;
-      setStatus(item.type === 'hls' ? '正在本地合并 HLS 分片，请稍候…' : '正在保存…');
       try {
         if (item.type === 'hls') {
-          // 跨域拉分片需要主机权限，按需请求并说明用途
-          const origin = new URL(item.url).origin + '/*';
-          const granted = await chrome.permissions.request({ origins: [origin] });
-          if (!granted) throw new Error('未授予该站点访问权限，无法拉取分片');
-          await send({ kind: 'save-hls', url: item.url, title: pageTitle });
+          await ensureHostPermission(item.url, Boolean(item._needBroad));
+          const { variants, isMaster } = await send({ kind: 'hls-variants', url: item.url });
+          if (isMaster && variants.length > 1 && !item._needBroad) {
+            qualityBox.className = 'quality';
+            qualityBox.innerHTML = '';
+            const select = document.createElement('select');
+            variants.forEach((v, vi) => {
+              const opt = document.createElement('option');
+              opt.value = v.url;
+              opt.textContent = variantLabel(v) + (vi === 0 ? '（最高）' : '');
+              select.append(opt);
+            });
+            const confirm = document.createElement('button');
+            confirm.textContent = '保存此档位';
+            confirm.onclick = async () => {
+              confirm.disabled = true;
+              try { await saveHls(item, select.value, Boolean(item._needBroad)); }
+              catch (e) { setStatus(`保存失败：${e.message}`); }
+              finally { confirm.disabled = false; }
+            };
+            qualityBox.append(select, confirm);
+            setStatus(`检测到 ${variants.length} 个清晰度档位，选择后保存。`);
+          } else {
+            await saveHls(item, variants[0]?.url, Boolean(item._needBroad));
+          }
         } else {
-          await send({ kind: 'save-direct', url: item.url, type: item.type, title: pageTitle });
+          await send({ kind: 'save-direct', item, title: pageTitle, index });
+          setStatus('已开始保存，请在浏览器下载列表查看。');
         }
-        setStatus('已开始保存，请在浏览器下载列表查看。');
       } catch (e) {
         setStatus(`保存失败：${e.message}`);
       } finally {
@@ -54,10 +117,20 @@ function render(items) {
       setStatus('直链已复制。');
     };
     actions.append(save, copy);
-    li.append(head, url, actions);
+    li.append(head, url, actions, qualityBox);
     list.append(li);
-  }
+  });
 }
+
+$('#save-images').onclick = async () => {
+  const images = currentItems.filter((i) => i.type === 'image');
+  try {
+    const { count } = await send({ kind: 'save-batch', items: images, title: pageTitle });
+    setStatus(`已开始批量保存 ${count} 张图片。`);
+  } catch (e) {
+    setStatus(`批量保存失败：${e.message}`);
+  }
+};
 
 $('#detect').onclick = async () => {
   const btn = $('#detect');
@@ -68,7 +141,9 @@ $('#detect').onclick = async () => {
     pageTitle = result.title || 'media';
     if (!result.items.length) {
       render([]);
-      setStatus('未检测到可保存媒体。先播放视频再重试；加密/DRM 流不受支持。');
+      setStatus(result.blobCount
+        ? '只检测到 blob 播放流（常见于加密/DRM 站点），本工具不支持。'
+        : '未检测到可保存媒体。先播放视频再重试；加密/DRM 流不受支持。');
     } else {
       render(result.items);
       setStatus(`检测到 ${result.items.length} 项，选择要保存的内容。`);

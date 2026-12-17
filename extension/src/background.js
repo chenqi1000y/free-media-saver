@@ -1,14 +1,8 @@
-// Background Service Worker：消息路由与直链下载调度。
-// 长任务（HLS 合并）交给 Offscreen 文档，避免 Service Worker 被回收中断。
+// Background Service Worker：消息路由、直链下载调度、HLS 任务协调。
+// 长任务（HLS 拉分片合并）在 Offscreen 文档执行，避免 Service Worker 被回收中断。
+import { sanitizeFilename, suggestFilename } from './lib/media.js';
 
-const sanitize = (name) =>
-  (name || 'media').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'media';
-
-const extOf = (url, type) => {
-  const m = url.split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
-  if (m) return m[1].toLowerCase();
-  return { video: 'mp4', audio: 'mp3', image: 'jpg', hls: 'ts', dash: 'mp4', subtitle: 'vtt' }[type] || 'bin';
-};
+const pendingBlobs = new Map(); // downloadId -> blobUrl
 
 async function ensureOffscreen() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
@@ -20,31 +14,81 @@ async function ensureOffscreen() {
   });
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  (async () => {
-    try {
-      if (msg.kind === 'detect') {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (!tab?.id) throw new Error('没有可检测的当前标签页');
-        const [{ result }] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ['src/content.js'],
-        });
-        sendResponse({ ok: true, result });
-      } else if (msg.kind === 'save-direct') {
-        const filename = `${sanitize(msg.title)}.${extOf(msg.url, msg.type)}`;
-        const id = await chrome.downloads.download({ url: msg.url, filename, saveAs: false });
-        sendResponse({ ok: true, downloadId: id });
-      } else if (msg.kind === 'save-hls') {
-        await ensureOffscreen();
-        const res = await chrome.runtime.sendMessage({ kind: 'offscreen-hls', url: msg.url, title: sanitize(msg.title) });
-        sendResponse(res);
-      } else {
-        sendResponse({ ok: false, error: '未知消息' });
-      }
-    } catch (e) {
-      sendResponse({ ok: false, error: String(e?.message || e) });
+async function setBadge(text) {
+  try { await chrome.action.setBadgeText({ text }); } catch {}
+}
+
+chrome.downloads.onChanged.addListener(async (delta) => {
+  const state = delta.state?.current;
+  if (state !== 'complete' && state !== 'interrupted') return;
+  const blobUrl = pendingBlobs.get(delta.id);
+  if (blobUrl) {
+    pendingBlobs.delete(delta.id);
+    try { await chrome.runtime.sendMessage({ kind: 'offscreen-revoke', blobUrl }); } catch {}
+  }
+  await setBadge(state === 'complete' ? '✓' : '!');
+  setTimeout(() => setBadge(''), 4000);
+});
+
+async function handle(msg) {
+  switch (msg.kind) {
+    case 'detect': {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) throw new Error('没有可检测的当前标签页');
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ['src/content.js'],
+      });
+      if (!result) throw new Error('检测脚本无返回，请刷新页面后重试');
+      return { ok: true, result };
     }
-  })();
+    case 'save-direct': {
+      const filename = suggestFilename(msg.title, msg.item, msg.index || 0);
+      const downloadId = await chrome.downloads.download({
+        url: msg.item.url, filename, saveAs: false, conflictAction: 'uniquify',
+      });
+      return { ok: true, downloadId };
+    }
+    case 'save-batch': {
+      const ids = [];
+      for (let i = 0; i < msg.items.length; i++) {
+        ids.push(await chrome.downloads.download({
+          url: msg.items[i].url,
+          filename: suggestFilename(msg.title, msg.items[i], i),
+          saveAs: false, conflictAction: 'uniquify',
+        }));
+      }
+      return { ok: true, count: ids.length };
+    }
+    case 'hls-variants': {
+      await ensureOffscreen();
+      return chrome.runtime.sendMessage({ kind: 'offscreen-variants', url: msg.url });
+    }
+    case 'save-hls': {
+      await ensureOffscreen();
+      await setBadge('…');
+      const res = await chrome.runtime.sendMessage({ kind: 'offscreen-hls', url: msg.url });
+      if (!res?.ok) { await setBadge(''); return res; }
+      const filename = `${sanitizeFilename(msg.title)}.${res.isMp4 ? 'mp4' : 'ts'}`;
+      const downloadId = await chrome.downloads.download({
+        url: res.blobUrl, filename, saveAs: false, conflictAction: 'uniquify',
+      });
+      pendingBlobs.set(downloadId, res.blobUrl);
+      return { ok: true, downloadId, segments: res.segments };
+    }
+    default:
+      return { ok: false, error: '未知消息' };
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg.kind === 'hls-progress') {
+    setBadge(`${Math.round((msg.done / msg.total) * 100)}%`);
+    return false;
+  }
+  if (msg.kind?.startsWith('offscreen-')) return false; // 交给 Offscreen 文档处理
+  handle(msg)
+    .then(sendResponse)
+    .catch((e) => sendResponse({ ok: false, error: String(e?.message || e), code: e?.code }));
   return true;
 });
